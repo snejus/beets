@@ -177,7 +177,9 @@ def update_func(lib: Library, opts: UpdateCLIOpts, args: list[str]) -> None:
     if not lib.directory.is_dir():
         ui.print_("Library path is unavailable or does not exist.")
         ui.print_(str(lib.directory))
-        if not ui.input_yn("Are you sure you want to continue (y/n)?", True):
+        if not ui.input_yn(
+            "Are you sure you want to continue?", highlight_default=False
+        ):
             return
     if opts.album:
         items = [
