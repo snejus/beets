@@ -74,6 +74,8 @@ RECORDING_INCLUDES = [
     "work-rels",
     "work-level-rels",
     "artist-rels",
+    "genres",
+    "tags",
 ]
 
 
