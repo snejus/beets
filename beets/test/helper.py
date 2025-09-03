@@ -66,8 +66,11 @@ def check_reflink_support(path: str) -> bool:
     # reflink probes support by creating two fixed-name files under the given
     # path. Concurrent probes - xdist workers, plus every subprocess spawned
     # on Windows - unlink each other's, so give each probe its own directory.
-    with TemporaryDirectory(dir=path) as tmp:
-        return reflink.supported_at(tmp)
+    try:
+        with TemporaryDirectory(dir=path) as tmp:
+            return reflink.supported_at(tmp)
+    except FileNotFoundError:
+        return False
 
 
 NEEDS_REFLINK = pytest.mark.skipif(
