@@ -19,6 +19,7 @@ from urllib.parse import quote, quote_plus, urlencode, urlparse
 import requests
 from bs4 import BeautifulSoup
 from confuse import Optional
+from rich.progress import track
 from unidecode import unidecode
 
 from beets import plugins, ui
@@ -1237,8 +1238,13 @@ class LyricsPlugin(LyricsRequestHandler, plugins.BeetsPlugin):
             # The "write to files" option corresponds to the
             # import_write config value.
             self.config.set(vars(opts))
-            items = list(lib.items(args, limit=opts.limit))
-            for item in items:
+            items = lib.items(args, limit=opts.limit)
+            for item in track(
+                items,
+                "Fetching lyrics...",
+                total=len(items),
+                console=ui.console,
+            ):
                 self.add_item_lyrics(item, ui.should_write())
                 if item.lyrics and opts.print:
                     ui.print_(item.lyrics)
