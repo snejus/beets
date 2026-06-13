@@ -34,7 +34,7 @@ BASH_COMPLETION_PATH = next(
 
 
 # Global logger.
-log = logging.getLogger("beets")
+log = logging.getLogger(__name__)
 
 
 def print_completion(
