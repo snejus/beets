@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import urllib
 from functools import cached_property
 from typing import TYPE_CHECKING, ClassVar
 
@@ -127,12 +128,17 @@ class SoundCloudPlugin(SearchApiMetadataSourcePlugin[SoundCloudSearchResult]):
         urn = track["urn"]
         duration = track.get("duration")
         bpm = track.get("bpm")
+        url = (
+            urllib.parse.urlsplit(str(track.get("permalink_url")))
+            ._replace(query="")
+            .geturl()
+        )
         return TrackInfo(
             title=parsed.title,
-            track_id=urn,
+            track_id=url,
             soundcloud_track_urn=urn,
             artist=artist,
-            artist_id=artist_id,
+            artist_id="/".join(url.split("/")[:-1]),
             soundcloud_artist_urn=artist_urn,
             album=album or parsed.album or track.get("release"),
             length=duration / 1000 if duration is not None else None,
@@ -150,7 +156,7 @@ class SoundCloudPlugin(SearchApiMetadataSourcePlugin[SoundCloudSearchResult]):
             initial_key=track.get("key_signature"),
             cover_art_url=track.get("artwork_url"),
             data_source=self.data_source,
-            data_url=track.get("permalink_url"),
+            data_url=url,
             media="Digital Media",
         )
 
@@ -193,12 +199,17 @@ class SoundCloudPlugin(SearchApiMetadataSourcePlugin[SoundCloudSearchResult]):
 
         urn = playlist["urn"]
         playlist_type = playlist.get("playlist_type") or "playlist"
+        url = (
+            urllib.parse.urlsplit(str(track.get("permalink_url")))
+            ._replace(query="")
+            .geturl()
+        )
         return AlbumInfo(
             album=playlist.get("title"),
-            album_id=urn,
+            album_id=url,
             soundcloud_playlist_urn=urn,
             artist=artist,
-            artist_id=artist_id,
+            artist_id="/".join(url.split("/")[:-1]),
             soundcloud_artist_urn=uploader_urn,
             tracks=tracks,
             va=va,
@@ -213,7 +224,7 @@ class SoundCloudPlugin(SearchApiMetadataSourcePlugin[SoundCloudSearchResult]):
             mediums=1,
             cover_art_url=playlist.get("artwork_url"),
             data_source=self.data_source,
-            data_url=playlist.get("permalink_url"),
+            data_url=url,
             media="Digital Media",
         )
 
