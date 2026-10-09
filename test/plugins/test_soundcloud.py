@@ -350,6 +350,125 @@ class TestAPIRequests:
 
 
 class TestTrackLookup:
+    @pytest.mark.parametrize(
+        "title, expected_album, expected_artist, expected_title, "
+        "expected_index",
+        [
+            (
+                "Giegling Mix 01 - DJ Dustin - Wild East",
+                "Giegling Mix",
+                "DJ Dustin",
+                "Wild East",
+                1,
+            ),
+            (
+                "DUSKCAST 074 : SERŌ",
+                "DUSKCAST",
+                "SERŌ",
+                "DUSKCAST 074 : SERŌ",
+                74,
+            ),
+            ("03 - Megatech", None, "Megatech", "03 - Megatech", 3),
+            (
+                "POSSESSION PODCAST #233 - FRANCK",
+                "POSSESSION PODCAST",
+                "FRANCK",
+                "POSSESSION PODCAST #233 - FRANCK",
+                233,
+            ),
+            (
+                "DETECT [41] - Arkadian",
+                "DETECT",
+                "Arkadian",
+                "DETECT [41] - Arkadian",
+                41,
+            ),
+            (
+                "Axxidcast w/ Gutkein - 09.04.2021",
+                "Axxidcast",
+                "Gutkein",
+                "09.04.2021",
+                None,
+            ),
+            (
+                "CRUDE MIX 94 - GINA",
+                "CRUDE MIX",
+                "GINA",
+                "CRUDE MIX 94 - GINA",
+                94,
+            ),
+            (
+                "FALLEN SHRINE - SACHSENTRANCE PODCAST #037",
+                "SACHSENTRANCE PODCAST",
+                "FALLEN SHRINE",
+                "FALLEN SHRINE - SACHSENTRANCE PODCAST #037",
+                37,
+            ),
+            (
+                "PURE Guest.041 Kineta",
+                "PURE",
+                "Kineta",
+                "PURE Guest.041 Kineta",
+                41,
+            ),
+            (
+                "PARALLAX14: DJ VALENTIMES @ Desert Mix",
+                "PARALLAX",
+                "DJ VALENTIMES",
+                "Desert Mix",
+                14,
+            ),
+            ("Artist One - Song Name", None, "Artist One", "Song Name", None),
+            (
+                "DRILLCAST010 - DJ Mantis",
+                "DRILLCAST",
+                "DJ Mantis",
+                "DRILLCAST010 - DJ Mantis",
+                10,
+            ),
+        ],
+    )
+    def test_parses_title_metadata(  # noqa: PLR0917
+        self,
+        plugin,
+        requests_mock,
+        title,
+        expected_album,
+        expected_artist,
+        expected_title,
+        expected_index,
+    ) -> None:
+        requests_mock.get(
+            f"{API_URL}/tracks/soundcloud:tracks:1",
+            json=_track(title=title, artist=None),
+        )
+
+        info = plugin.track_for_id("soundcloud:tracks:1")
+
+        assert info is not None
+        assert info.title == expected_title
+        assert info.artist == expected_artist
+        assert info.album == expected_album
+        assert info.index == expected_index
+        assert info.soundcloud_artist_urn == "soundcloud:users:10"
+
+    def test_playlist_order_overrides_parsed_episode_number(
+        self, plugin, requests_mock
+    ) -> None:
+        playlist = _playlist(
+            tracks=[_track(title="DUSKCAST 074 : SERŌ", artist=None)]
+        )
+        requests_mock.get(
+            f"{API_URL}/playlists/{playlist['urn']}", json=playlist
+        )
+
+        info = plugin.album_for_id(playlist["urn"])
+
+        assert info is not None
+        assert info.tracks[0].index == 1
+        assert info.tracks[0].album == "Release"
+        assert info.tracks[0].artist == "SERŌ"
+
     def test_maps_stable_track_metadata(self, plugin, requests_mock) -> None:
         requests_mock.get(
             f"{API_URL}/tracks/soundcloud:tracks:1",
@@ -405,6 +524,25 @@ class TestTrackLookup:
         )
 
         assert plugin.track_for_id(url) is None
+
+    def test_public_track_url_resolves_to_urn(
+        self, plugin, requests_mock
+    ) -> None:
+        url = (
+            "https://soundcloud.com/djsemisecco/"
+            "all-the-things-she-said-tatu-dj-semisecco-edit-free-dl"
+        )
+        urn = "soundcloud:tracks:123"
+        requests_mock.get(
+            f"{API_URL}/resolve", json={"kind": "track", "urn": urn}
+        )
+        requests_mock.get(f"{API_URL}/tracks/{urn}", json=_track(urn=urn))
+
+        info = plugin.track_for_id(url)
+
+        assert info is not None
+        assert info.track_id == urn
+        assert requests_mock.request_history[0].qs == {"url": [url]}
 
 
 class TestAlbumLookup:

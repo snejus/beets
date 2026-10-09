@@ -13,6 +13,7 @@ from beets.dbcore import types
 from beets.metadata_plugins import IDResponse, SearchApiMetadataSourcePlugin
 
 from .api import SoundCloudAPI
+from .title import parse_title
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -119,21 +120,25 @@ class SoundCloudPlugin(SearchApiMetadataSourcePlugin[SoundCloudSearchResult]):
         album: str | None = None,
     ) -> TrackInfo:
         artist, artist_id, artist_urn = self._artist(track)
+        parsed = parse_title(track.get("title") or "")
+        if parsed.artist:
+            artist = parsed.artist
+            artist_id = None
         urn = track["urn"]
         duration = track.get("duration")
         bpm = track.get("bpm")
         return TrackInfo(
-            title=track.get("title"),
+            title=parsed.title,
             track_id=urn,
             soundcloud_track_urn=urn,
             artist=artist,
             artist_id=artist_id,
             soundcloud_artist_urn=artist_urn,
-            album=album or track.get("release"),
+            album=album or parsed.album or track.get("release"),
             length=duration / 1000 if duration is not None else None,
-            index=index,
-            medium=1 if index is not None else None,
-            medium_index=index,
+            index=index if index is not None else parsed.index,
+            medium=1 if index is not None or parsed.index is not None else None,
+            medium_index=index if index is not None else parsed.index,
             medium_total=total,
             year=track.get("release_year"),
             month=track.get("release_month"),

@@ -71,17 +71,23 @@ allows you to intentionally tag a local group of files from a set:
     Enter release ID: https://soundcloud.com/artist/sets/release
     Enter release ID: soundcloud:playlists:123456
 
-Track URLs and URNs work for singleton imports:
+Track URLs and URNs work when importing a file as a singleton. Use
+``beet import -s /path/to/file`` and enter the URL at the recording ID prompt:
 
 ::
 
-    Enter release ID: https://soundcloud.com/artist/track
-    Enter release ID: soundcloud:tracks:123456
+    Enter recording ID: https://soundcloud.com/artist/track
+    Enter recording ID: soundcloud:tracks:123456
 
-Track credits use SoundCloud's metadata artist when present and fall back to the
-uploader username. A set whose tracks have different credits is tagged as a
-various-artists release. Track numbering follows the order of the SoundCloud
-set.
+Track credits use an artist parsed from the title when available, then
+SoundCloud's metadata artist, then the uploader username. A set whose tracks
+have different credits is tagged as a various-artists release. Track numbering
+follows the order of the SoundCloud set.
+
+The plugin also reads artist credits, mix series names, and episode numbers
+from track titles when they follow common SoundCloud formats such as
+``Giegling Mix 01 - DJ Dustin - Wild East``. Parsed episode numbers apply to
+individual tracks. Tracks in a set keep their position in the set.
 
 Metadata
 --------
