@@ -961,6 +961,8 @@ class Translator(LyricsRequestHandler):
         If the lyrics are already in the target language or not in any of
         of the source languages (if configured), they are returned as is.
         """
+        if lyrics.instrumental:
+            return lyrics
         if (
             lyrics.original_text
         ) == old_lyrics.original_text and old_lyrics.translated:
@@ -1297,9 +1299,14 @@ class LyricsPlugin(LyricsRequestHandler, plugins.BeetsPlugin):
             return
 
         if new_lyrics := self.find_lyrics(item):
-            self.info("🟢 Found lyrics: {}", item)
-            if translator := self.translator:
-                new_lyrics = translator.translate(new_lyrics, existing_lyrics)
+            if new_lyrics.instrumental:
+                self.info("🟡 Found instrumental lyrics: {}", item)
+            else:
+                self.info("🟢 Found lyrics: {}", item)
+                if translator := self.translator:
+                    new_lyrics = translator.translate(
+                        new_lyrics, existing_lyrics
+                    )
 
             synced_mode = self.config["synced"].get(bool)
             if synced_mode and existing_lyrics.synced and not new_lyrics.synced:
