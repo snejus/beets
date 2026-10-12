@@ -12,6 +12,7 @@ from beets import config
 from beets.library import Item
 from beetsplug.soundcloud import SoundCloudPlugin
 from beetsplug.soundcloud.api import SoundCloudAPI, SoundCloudAPIError
+from beetsplug.soundcloud.title import parse_title
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -350,6 +351,51 @@ class TestAPIRequests:
 
 
 class TestTrackLookup:
+    def test_created_at_takes_precedence_over_release_fields(
+        self, plugin, requests_mock
+    ) -> None:
+        requests_mock.get(
+            f"{API_URL}/tracks/soundcloud:tracks:1",
+            json=_track(
+                created_at="2023/08/22 14:13:03 +0000",
+                release_year=2024,
+                release_month=2,
+                release_day=3,
+            ),
+        )
+
+        info = plugin.track_for_id("soundcloud:tracks:1")
+
+        assert info is not None
+        assert (info.year, info.month, info.day) == (2023, 8, 22)
+
+    @pytest.mark.parametrize(
+        "title, duration, albumtype, albumtypes",
+        [
+            ("Song", 180_000, "single", ["single"]),
+            ("Long Mix", 2_100_000, "broadcast", ["broadcast", "dj-mix"]),
+            (
+                "DUSKCAST 074 : SERŌ (liveset)",
+                2_100_000,
+                "broadcast",
+                ["broadcast", "dj-mix", "live"],
+            ),
+        ],
+    )
+    def test_singleton_album_type(  # noqa: PLR0917
+        self, plugin, requests_mock, title, duration, albumtype, albumtypes
+    ) -> None:
+        requests_mock.get(
+            f"{API_URL}/tracks/soundcloud:tracks:1",
+            json=_track(title=title, duration=duration),
+        )
+
+        info = plugin.track_for_id("soundcloud:tracks:1")
+
+        assert info is not None
+        assert info.albumtype == albumtype
+        assert info.albumtypes == albumtypes
+
     @pytest.mark.parametrize(
         "title, expected_album, expected_artist, expected_title, "
         "expected_index",
@@ -361,28 +407,16 @@ class TestTrackLookup:
                 "Wild East",
                 1,
             ),
-            (
-                "DUSKCAST 074 : SERŌ",
-                "DUSKCAST",
-                "SERŌ",
-                "DUSKCAST 074 : SERŌ",
-                74,
-            ),
+            ("DUSKCAST 074 : SERŌ", "DUSKCAST", "SERŌ", "DUSKCAST 074", 74),
             ("03 - Megatech", None, "Megatech", "03 - Megatech", 3),
             (
                 "POSSESSION PODCAST #233 - FRANCK",
                 "POSSESSION PODCAST",
                 "FRANCK",
-                "POSSESSION PODCAST #233 - FRANCK",
+                "POSSESSION PODCAST #233",
                 233,
             ),
-            (
-                "DETECT [41] - Arkadian",
-                "DETECT",
-                "Arkadian",
-                "DETECT [41] - Arkadian",
-                41,
-            ),
+            ("DETECT [41] - Arkadian", "DETECT", "Arkadian", "DETECT [41]", 41),
             (
                 "Axxidcast w/ Gutkein - 09.04.2021",
                 "Axxidcast",
@@ -390,18 +424,12 @@ class TestTrackLookup:
                 "09.04.2021",
                 None,
             ),
-            (
-                "CRUDE MIX 94 - GINA",
-                "CRUDE MIX",
-                "GINA",
-                "CRUDE MIX 94 - GINA",
-                94,
-            ),
+            ("CRUDE MIX 94 - GINA", "CRUDE MIX", "GINA", "CRUDE MIX 94", 94),
             (
                 "FALLEN SHRINE - SACHSENTRANCE PODCAST #037",
                 "SACHSENTRANCE PODCAST",
                 "FALLEN SHRINE",
-                "FALLEN SHRINE - SACHSENTRANCE PODCAST #037",
+                "SACHSENTRANCE PODCAST #037",
                 37,
             ),
             (
@@ -423,34 +451,41 @@ class TestTrackLookup:
                 "DRILLCAST010 - DJ Mantis",
                 "DRILLCAST",
                 "DJ Mantis",
-                "DRILLCAST010 - DJ Mantis",
+                "DRILLCAST010",
                 10,
             ),
+            (
+                "PURE Guest.041 Kineta",
+                "PURE Guest",
+                "Kineta",
+                "PURE Guest.041",
+                41,
+            ),
+            (
+                "examine-mix-129-w-dj-jackhammer-2025-11-26",
+                "Examine Mix",
+                "Dj Jackhammer",
+                "Examine Mix 129",
+                129,
+            ),
+            ("RA.1022 KAVARI", "RA", "KAVARI", "RA.1022", 1022),
         ],
     )
-    def test_parses_title_metadata(  # noqa: PLR0917
+    def test_parses_title_metadata(
         self,
-        plugin,
-        requests_mock,
         title,
         expected_album,
         expected_artist,
         expected_title,
         expected_index,
     ) -> None:
-        requests_mock.get(
-            f"{API_URL}/tracks/soundcloud:tracks:1",
-            json=_track(title=title, artist=None),
+        info = parse_title(title)
+        assert (info.album, info.artist, info.index, info.title) == (
+            expected_album,
+            expected_artist,
+            expected_index,
+            expected_title,
         )
-
-        info = plugin.track_for_id("soundcloud:tracks:1")
-
-        assert info is not None
-        assert info.title == expected_title
-        assert info.artist == expected_artist
-        assert info.album == expected_album
-        assert info.index == expected_index
-        assert info.soundcloud_artist_urn == "soundcloud:users:10"
 
     def test_playlist_order_overrides_parsed_episode_number(
         self, plugin, requests_mock
@@ -490,7 +525,7 @@ class TestTrackLookup:
         assert info is not None
         assert info.title == "Track"
         assert info.artist == "Credited Artist"
-        assert info.artist_id is None
+        assert info.artist_id == "https://soundcloud.com/u"
         assert info.length == TRACK_DURATION_SECONDS
         assert info.bpm == str(TRACK_BPM)
         assert info.initial_key == "C#m"
@@ -513,7 +548,7 @@ class TestTrackLookup:
 
         assert info is not None
         assert info.artist == "Fallback Artist"
-        assert info.artist_id == "soundcloud:users:10"
+        assert info.artist_id == "https://soundcloud.com/u"
 
     def test_url_resolves_only_track_resources(
         self, plugin, requests_mock
@@ -541,11 +576,24 @@ class TestTrackLookup:
         info = plugin.track_for_id(url)
 
         assert info is not None
-        assert info.track_id == urn
+        assert info.track_id == "https://soundcloud.com/u/track"
+        assert info.soundcloud_track_urn == urn
+        assert info.albumtype == "single"
         assert requests_mock.request_history[0].qs == {"url": [url]}
 
 
 class TestAlbumLookup:
+    def test_created_at_sets_album_date(self, plugin, requests_mock) -> None:
+        playlist = _playlist(created_at="2023/08/22 14:13:03 +0000")
+        requests_mock.get(
+            f"{API_URL}/playlists/{playlist['urn']}", json=playlist
+        )
+
+        info = plugin.album_for_id(playlist["urn"])
+
+        assert info is not None
+        assert (info.year, info.month, info.day) == (2023, 8, 22)
+
     def test_search_excludes_ordinary_playlists(
         self, plugin, requests_mock
     ) -> None:
@@ -567,7 +615,7 @@ class TestAlbumLookup:
         )
 
         assert [candidate.album_id for candidate in candidates] == [
-            "soundcloud:playlists:2"
+            "https://soundcloud.com/u/sets/release"
         ]
 
     def test_direct_url_accepts_ordinary_playlist(

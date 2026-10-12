@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from string import capwords
 
 
 @dataclass(frozen=True)
@@ -12,12 +13,13 @@ class ParsedTitle:
     artist: str | None = None
     album: str | None = None
     index: int | None = None
+    live: bool = False
 
 
 _DELIMITER = r"(?:[-&|x:@]|w/|__)"
 _SPACED_DELIMITER = rf" {_DELIMITER} "
 _INDEX = r"(?P<index>[\d.]+\b)"
-_FULL_INDEX = rf"[\[# 0]+{_INDEX}\]?"
+_FULL_INDEX = rf"[\[.# 0-]+{_INDEX}\]?"
 _ARTIST = r"(?P<artist>.+?)"
 _ALBUM = r"#*(?P<album>.+?)"
 _TITLE = r"(?P<title>.+?)"
@@ -26,6 +28,8 @@ _TITLE = r"(?P<title>.+?)"
 _SERIES_PATTERNS = tuple(
     re.compile(pattern)
     for pattern in (
+        # PURE Guest.041 Kineta
+        rf"^(?P<title>(?P<album>PURE Guest){_FULL_INDEX}) {_ARTIST}$",
         # Giegling Mix 01 - DJ Dustin - Wild East
         rf"^{_ALBUM}{_FULL_INDEX}{_SPACED_DELIMITER}{_ARTIST}{_SPACED_DELIMITER}{_TITLE}$",
         # discast
@@ -38,28 +42,31 @@ _SERIES_PATTERNS = tuple(
         # POSSESSION PODCAST #233 - FRANCK
         # DETECT [41] - Arkadian
         # DRILLCAST010 - DJ Mantis
-        rf"^{_ALBUM}{_FULL_INDEX}{_SPACED_DELIMITER}{_ARTIST}$",
+        rf"^(?P<title>{_ALBUM}{_FULL_INDEX}){_SPACED_DELIMITER}{_ARTIST}$",
         # Axxidcast w/ Gutkein - Live 09.04.2021
         rf"^{_ALBUM}{_SPACED_DELIMITER}{_ARTIST}{_SPACED_DELIMITER}{_TITLE}$",
         # CRUDE MIX 94 - GINA
         rf"^{_ALBUM} {_FULL_INDEX}{_SPACED_DELIMITER}{_ARTIST}$",
         # FALLEN SHRINE - SACHSENTRANCE PODCAST #037
-        rf"^{_ARTIST}{_SPACED_DELIMITER}{_ALBUM} {_FULL_INDEX}$",
-        # PURE Guest.041 Kineta
-        rf"^{_ALBUM} Guest[.]{_FULL_INDEX} {_ARTIST}$",
+        rf"^{_ARTIST}{_SPACED_DELIMITER}(?P<title>{_ALBUM} {_FULL_INDEX})$",
         # PARALLAX14: DJ VALENTIMES @ Desert Mix
         rf"^{_ALBUM}(?P<index>[\d.]+\b){_DELIMITER} {_ARTIST}{_SPACED_DELIMITER}{_TITLE}$",
+        # examine-mix-129-w-dj-jackhammer-2025-11-26
+        rf"^(?P<title>{_ALBUM}{_FULL_INDEX})-w-{_ARTIST}-20[0-9-]+$",
+        # RA.1022 KAVARI
+        rf"^(?P<title>{_ALBUM}{_FULL_INDEX}){_ARTIST}$",
     )
 )
 _GENERIC_CREDIT = re.compile(r"^(.+?) - (.+)$")
-_LIVE_MARKER = re.compile(r" [^ ]*live[^ ]*", re.IGNORECASE)
+_LIVE_MARKER = re.compile(r"\blive\b", re.IGNORECASE)
+_LIVE_REPL = re.compile(r"(?<!^)live\b[^ ]*", re.IGNORECASE)
 
 
 def parse_title(title: str) -> ParsedTitle:
     """Parse a title while keeping unrecognised titles intact."""
-    clean_title = _LIVE_MARKER.sub("", title)
+    live = bool(_LIVE_MARKER.search(title))
     for pattern in _SERIES_PATTERNS:
-        if match := pattern.fullmatch(clean_title):
+        if match := pattern.fullmatch(title):
             parts = match.groupdict()
             index_text = parts.get("index")
             index = (
@@ -70,13 +77,21 @@ def parse_title(title: str) -> ParsedTitle:
             album = parts.get("album")
             artist = parts["artist"].strip()
             parsed_title = parts.get("title")
+            title = parsed_title.strip() if parsed_title else title
+            if album == "examine-mix":
+                album = "Examine Mix"
+                artist = capwords(artist.replace("-", " "))
+                title = f"{album} {index}"
             return ParsedTitle(
-                title=parsed_title.strip() if parsed_title else clean_title,
+                title=_LIVE_REPL.sub("", title),
                 artist=artist,
                 album=album.strip() if album else None,
                 index=index,
+                live=live,
             )
 
-    if match := _GENERIC_CREDIT.fullmatch(clean_title):
-        return ParsedTitle(title=match[2].strip(), artist=match[1].strip())
-    return ParsedTitle(title=clean_title)
+    if match := _GENERIC_CREDIT.fullmatch(title):
+        return ParsedTitle(
+            title=match[2].strip(), artist=match[1].strip(), live=live
+        )
+    return ParsedTitle(title=title, live=live)

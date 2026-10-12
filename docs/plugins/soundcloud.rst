@@ -89,13 +89,19 @@ from track titles when they follow common SoundCloud formats such as
 ``Giegling Mix 01 - DJ Dustin - Wild East``. Parsed episode numbers apply to
 individual tracks. Tracks in a set keep their position in the set.
 
+For standalone tracks with a duration, the plugin classifies tracks shorter
+than about 33 minutes as ``single``. Longer tracks use ``broadcast`` and
+include ``dj-mix`` in ``albumtypes``. A title containing a live marker also
+adds ``live``.
+
 Metadata
 --------
 
 The plugin imports titles, artists, track order, duration, release dates,
 genres, labels, ISRCs, BPM, musical key, source URLs, and artwork URLs when
-SoundCloud provides them. The :doc:`fetchart` plugin can use the release artwork
-URL during import.
+SoundCloud provides them. It uses SoundCloud's display date when present and
+falls back to the separate release year, month, and day fields. The
+:doc:`fetchart` plugin can use the release artwork URL during import.
 
 It also stores these flexible attributes:
 

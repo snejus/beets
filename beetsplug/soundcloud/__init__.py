@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import urllib
+from datetime import datetime
 from functools import cached_property
 from typing import TYPE_CHECKING, ClassVar
 
@@ -16,6 +18,8 @@ from beets.metadata_plugins import IDResponse, SearchApiMetadataSourcePlugin
 from .api import SoundCloudAPI
 from .title import parse_title
 
+SINGLE_TRACK_MAX_LENGTH = 2000
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -25,8 +29,11 @@ if TYPE_CHECKING:
     from .api_types import (
         SoundCloudPlaylist,
         SoundCloudResource,
+        SoundCloudResourceBase,
         SoundCloudTrack,
     )
+
+GENRE_SPLIT_PAT = re.compile(r"[,;] | (?=[A-Z])")
 
 
 class SoundCloudSearchResult(IDResponse):
@@ -95,22 +102,28 @@ class SoundCloudPlugin(SearchApiMetadataSourcePlugin[SoundCloudSearchResult]):
         ]
 
     @staticmethod
-    def _genres(
-        resource: SoundCloudTrack | SoundCloudPlaylist,
-    ) -> list[str] | None:
+    def _genres(resource: SoundCloudResourceBase) -> list[str] | None:
         genre = resource.get("genre")
-        return [genre] if isinstance(genre, str) and genre else None
+        return (
+            GENRE_SPLIT_PAT.split(genre.replace("\\", ""))
+            if isinstance(genre, str) and genre
+            else None
+        )
 
     @staticmethod
-    def _artist(
-        track: SoundCloudTrack,
-    ) -> tuple[str | None, str | None, str | None]:
+    def _release_date(resource: SoundCloudResourceBase) -> tuple[int, int, int]:
+        date_str = resource["created_at"]
+        date = datetime.strptime(date_str, "%Y/%m/%d %H:%M:%S %z")
+        return date.year, date.month, date.day
+
+    @staticmethod
+    def _artist(track: SoundCloudTrack) -> tuple[str | None, str | None]:
         user = track.get("user") or {}
         credit = track.get("metadata_artist")
         uploader_urn = user.get("urn")
         if credit:
-            return credit, None, uploader_urn
-        return user.get("username"), uploader_urn, uploader_urn
+            return credit, uploader_urn
+        return user.get("username"), uploader_urn
 
     def _track_info(
         self,
@@ -120,14 +133,26 @@ class SoundCloudPlugin(SearchApiMetadataSourcePlugin[SoundCloudSearchResult]):
         total: int | None = None,
         album: str | None = None,
     ) -> TrackInfo:
-        artist, artist_id, artist_urn = self._artist(track)
+        artist, artist_urn = self._artist(track)
         parsed = parse_title(track.get("title") or "")
         if parsed.artist:
             artist = parsed.artist
-            artist_id = None
         urn = track["urn"]
         duration = track.get("duration")
         bpm = track.get("bpm")
+        year, month, day = self._release_date(track)
+        albumtype = None
+        albumtypes = None
+        if index is None and duration is not None:
+            length = round(duration / 1000) - 1
+            albumtype = (
+                "single" if length < SINGLE_TRACK_MAX_LENGTH else "broadcast"
+            )
+            albumtypes = [albumtype]
+            if albumtype == "broadcast":
+                albumtypes.append("dj-mix")
+            if parsed.live:
+                albumtypes.append("live")
         url = (
             urllib.parse.urlsplit(str(track.get("permalink_url")))
             ._replace(query="")
@@ -141,16 +166,19 @@ class SoundCloudPlugin(SearchApiMetadataSourcePlugin[SoundCloudSearchResult]):
             artist_id="/".join(url.split("/")[:-1]),
             soundcloud_artist_urn=artist_urn,
             album=album or parsed.album or track.get("release"),
+            albumtype=albumtype,
+            albumtypes=albumtypes,
+            albumstatus="Bootleg",
             length=duration / 1000 if duration is not None else None,
             index=index if index is not None else parsed.index,
             medium=1 if index is not None or parsed.index is not None else None,
             medium_index=index if index is not None else parsed.index,
             medium_total=total,
-            year=track.get("release_year"),
-            month=track.get("release_month"),
-            day=track.get("release_day"),
+            year=year,
+            month=month,
+            day=day,
             genres=self._genres(track),
-            label=track.get("label_name"),
+            label=track["metadata_artist"],
             isrc=track.get("isrc"),
             bpm=str(bpm) if bpm is not None else None,
             initial_key=track.get("key_signature"),
@@ -169,38 +197,31 @@ class SoundCloudPlugin(SearchApiMetadataSourcePlugin[SoundCloudSearchResult]):
         track_data = playlist.get("tracks") or []
         total = len(track_data)
         tracks: list[TrackInfo] = []
-        artist_credits: dict[str, tuple[str, set[str]]] = {}
+        artist_credits: dict[str, str] = {}
         for index, raw_track in enumerate(track_data, start=1):
             track = self._track_info(
                 raw_track, index=index, total=total, album=playlist.get("title")
             )
             tracks.append(track)
             if track.artist:
-                _, artist_ids = artist_credits.setdefault(
-                    track.artist.casefold(), (track.artist, set())
-                )
-                if track.artist_id:
-                    artist_ids.add(track.artist_id)
+                artist_credits.setdefault(track.artist.casefold(), track.artist)
 
         user = playlist.get("user") or {}
         uploader_urn = user.get("urn")
         va = len(artist_credits) > 1
         artist: str | None
-        artist_id: str | None
         if va:
             artist = config["va_name"].as_str()
-            artist_id = None
         elif artist_credits:
-            artist, artist_ids = next(iter(artist_credits.values()))
-            artist_id = next(iter(artist_ids)) if len(artist_ids) == 1 else None
+            artist = next(iter(artist_credits.values()))
         else:
             artist = user.get("username")
-            artist_id = uploader_urn
 
         urn = playlist["urn"]
         playlist_type = playlist.get("playlist_type") or "playlist"
+        year, month, day = self._release_date(playlist)
         url = (
-            urllib.parse.urlsplit(str(track.get("permalink_url")))
+            urllib.parse.urlsplit(str(playlist.get("permalink_url")))
             ._replace(query="")
             .geturl()
         )
@@ -209,16 +230,16 @@ class SoundCloudPlugin(SearchApiMetadataSourcePlugin[SoundCloudSearchResult]):
             album_id=url,
             soundcloud_playlist_urn=urn,
             artist=artist,
-            artist_id="/".join(url.split("/")[:-1]),
+            artist_id="/".join(url.split("/")[:-2]),
             soundcloud_artist_urn=uploader_urn,
             tracks=tracks,
             va=va,
             albumtype=playlist_type,
             albumtypes=[playlist_type],
             barcode=playlist.get("ean"),
-            year=playlist.get("release_year"),
-            month=playlist.get("release_month"),
-            day=playlist.get("release_day"),
+            year=year,
+            month=month,
+            day=day,
             genres=self._genres(playlist),
             label=playlist.get("label_name"),
             mediums=1,
